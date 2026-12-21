@@ -60,6 +60,12 @@ def _build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="Show the browser window during fetching",
         )
+        p_post.add_argument(
+            "--auto-connect",
+            action="store_true",
+            default=None,
+            help="Attach to an already-running Chrome with remote debugging enabled (skip .auth-x/)",
+        )
     return parser
 
 
@@ -81,6 +87,7 @@ def _cmd_post(
     script_arg: str | None,
     max_replies: int,
     headed: bool,
+    auto_connect: bool | None = None,
 ) -> int:
     script = ""
     if script_arg:
@@ -97,6 +104,7 @@ def _cmd_post(
             target,
             headed=headed,
             max_replies=max(1, max_replies),
+            auto_connect=auto_connect,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -153,6 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             script_arg=script_arg,
             max_replies=args.max_replies,
             headed=args.headed,
+            auto_connect=args.auto_connect,
         )
 
     parser.print_help()

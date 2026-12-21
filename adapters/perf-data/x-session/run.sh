@@ -96,20 +96,31 @@ else
   exit 1
 fi
 
-# Verify persistent login profile directory exists
-if [[ ! -d "$PROJECT_ROOT/.auth-x" ]]; then
-  cat >&2 <<EOF
+# Verify persistent login profile directory exists (unless reusing Chrome via CHEAT_X_AUTO_CONNECT=1)
+AUTO_CONNECT_ARGS=()
+case "${CHEAT_X_AUTO_CONNECT:-}" in
+  1|true|TRUE|yes|YES|on|ON)
+    AUTO_CONNECT_ARGS+=(--auto-connect)
+    ;;
+  *)
+    if [[ ! -d "$PROJECT_ROOT/.auth-x" ]]; then
+      cat >&2 <<EOF
 Error: Not logged in to X (missing $PROJECT_ROOT/.auth-x/).
 
 First-time login (one-shot):
   cd "$PROJECT_ROOT"
   $PYTHON "$ADAPTER_DIR/review.py" login
 
+Or reuse an already logged-in Chrome (enable chrome://inspect/#remote-debugging):
+  CHEAT_X_AUTO_CONNECT=1 bash run.sh <tweet_url_or_id> <video_folder>
+
 A browser window will open — log in to X.
 Your session profile will be saved to .auth-x/ for future runs.
 EOF
-  exit 2
-fi
+      exit 2
+    fi
+    ;;
+esac
 
 # Resolve optional script path to an absolute path before changing cwd to PROJECT_ROOT
 SCRIPT_PATH_REAL=""
@@ -129,13 +140,15 @@ export CHEAT_OUTPUT_DIR="$VIDEO_FOLDER_REAL"
 export PYTHONUTF8=1
 
 echo "[x-session] fetching post=$TWEET_TARGET into $VIDEO_FOLDER_REAL"
+CMD=("$PYTHON" "$ADAPTER_DIR/review.py" post "$TWEET_TARGET" --out "$VIDEO_FOLDER_REAL")
 if [[ -n "$SCRIPT_PATH_REAL" ]]; then
-  "$PYTHON" "$ADAPTER_DIR/review.py" post "$TWEET_TARGET" --out "$VIDEO_FOLDER_REAL" --script "$SCRIPT_PATH_REAL"
-  status=$?
-else
-  "$PYTHON" "$ADAPTER_DIR/review.py" post "$TWEET_TARGET" --out "$VIDEO_FOLDER_REAL"
-  status=$?
+  CMD+=(--script "$SCRIPT_PATH_REAL")
 fi
+if [[ "${#AUTO_CONNECT_ARGS[@]}" -gt 0 ]]; then
+  CMD+=("${AUTO_CONNECT_ARGS[@]}")
+fi
+"${CMD[@]}"
+status=$?
 
 if [[ "$status" -ne 0 ]]; then
   exit "$status"

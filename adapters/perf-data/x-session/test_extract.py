@@ -109,6 +109,36 @@ class PublicMetricsTests(unittest.TestCase):
         self.assertEqual(metrics["bookmarks"], 420)
         self.assertEqual(metrics["views"], 125000)
 
+    def test_semantic_button_and_view_aria_labels(self) -> None:
+        metrics = extract.parse_public_metrics(
+            raw={"replies": "279", "reposts": "315", "likes": "3.8K", "bookmarks": "", "views": "287.1K"},
+            aria_labels=[
+                "279 replies, 315 reposts, 3875 likes, 586 bookmarks",
+                "279 Replies. Reply",
+                "315 reposts. Repost",
+                "3875 Likes. Like",
+                "287.1K Views",
+            ],
+        )
+        self.assertEqual(metrics["replies"], 279)
+        self.assertEqual(metrics["reposts"], 315)
+        self.assertEqual(metrics["likes"], 3800)
+        self.assertEqual(metrics["bookmarks"], 586)
+        self.assertEqual(metrics["views"], 287100)
+
+    def test_semantic_aria_only_prefers_exact_counts(self) -> None:
+        metrics = extract.parse_public_metrics(
+            raw={"replies": "", "reposts": "", "likes": "", "bookmarks": "", "views": ""},
+            aria_labels=[
+                "14 replies, 11 reposts, 230 likes, 29 bookmarks, 14850 views",
+            ],
+        )
+        self.assertEqual(metrics["replies"], 14)
+        self.assertEqual(metrics["reposts"], 11)
+        self.assertEqual(metrics["likes"], 230)
+        self.assertEqual(metrics["bookmarks"], 29)
+        self.assertEqual(metrics["views"], 14850)
+
 
 class AnalyticsParsingTests(unittest.TestCase):
     def test_english_analytics_vertical_and_inline(self) -> None:
@@ -286,6 +316,25 @@ class CrawlerHelperAndCliTests(unittest.TestCase):
         self.assertFalse(
             crawler._has_auth_cookie([{"name": "ct0", "domain": ".x.com", "value": "csrf"}])
         )
+
+    def test_auto_connect_uses_dedicated_tab(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_run(cmd: list[str], **_kwargs: object) -> mock.MagicMock:
+            calls.append(cmd)
+            res = mock.MagicMock()
+            res.returncode = 0
+            res.stdout = '{"success":true,"data":{},"error":null}'
+            res.stderr = ""
+            return res
+
+        with mock.patch("subprocess.run", side_effect=fake_run):
+            with crawler.AgentBrowserClient(binary="/fake/agent-browser", auto_connect=True, session="test-ac") as client:
+                client.open("https://x.com/alice/status/123456")
+
+        self.assertEqual(calls[0], ["/fake/agent-browser", "--session", "test-ac", "--auto-connect", "tab", "new", "about:blank"])
+        self.assertEqual(calls[1], ["/fake/agent-browser", "--session", "test-ac", "--auto-connect", "open", "https://x.com/alice/status/123456"])
+        self.assertEqual(calls[2], ["/fake/agent-browser", "--session", "test-ac", "--auto-connect", "tab", "close"])
 
     def test_review_exit_codes(self) -> None:
         with mock.patch.object(crawler, "fetch_post", side_effect=crawler.NotLoggedInError("expired")):

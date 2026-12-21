@@ -40,28 +40,59 @@ _ANALYTICS_UNAVAILABLE_MARKERS = (
 )
 
 # Extracts the main tweet (matching targetId) and any visible reply articles.
+# Supports both legacy `article[data-testid="tweet"]` and X's semantic `<article>` + `div[lang]` DOM.
 _EXTRACT_THREAD_JS_TEMPLATE = r"""
 (() => {
   const targetId = __TARGET_ID__;
-  const articles = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
+  let articles = Array.from(document.querySelectorAll('article[data-testid="tweet"]'));
+  if (articles.length === 0) {
+    articles = Array.from(document.querySelectorAll('article')).filter(
+      a => Boolean(a.querySelector('a[href*="/status/"]'))
+    );
+  }
 
   function getStatusLink(article) {
     const links = Array.from(article.querySelectorAll('a[href*="/status/"]'));
+    // 1. Exact /<user>/status/<id> with <time> (legacy DOM)
     for (const a of links) {
-      const href = a.getAttribute('href') || '';
-      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$|\?)/);
+      const href = (a.getAttribute('href') || '').split('?')[0];
+      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)$/);
       if (m && a.querySelector('time')) {
-        return { user: m[1], id: m[2], href: href.split('?')[0] };
+        return { user: m[1], id: m[2], href, dateText: (a.innerText || '').trim() };
       }
     }
+    // 2. Exact /<user>/status/<id> with visible date/timestamp text (new semantic DOM)
     for (const a of links) {
-      const href = a.getAttribute('href') || '';
-      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$|\?)/);
-      if (m) {
-        return { user: m[1], id: m[2], href: href.split('?')[0] };
+      const href = (a.getAttribute('href') || '').split('?')[0];
+      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)$/);
+      const txt = (a.innerText || '').trim();
+      if (m && txt) {
+        return { user: m[1], id: m[2], href, dateText: txt };
       }
     }
-    return { user: '', id: '', href: '' };
+    // 3. Exact /<user>/status/<id> without text
+    for (const a of links) {
+      const href = (a.getAttribute('href') || '').split('?')[0];
+      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)$/);
+      if (m) {
+        return { user: m[1], id: m[2], href, dateText: '' };
+      }
+    }
+    // 4. Fallback prefix match (e.g. /photo/1 or /analytics)
+    for (const a of links) {
+      const href = (a.getAttribute('href') || '').split('?')[0];
+      const m = href.match(/^\/([A-Za-z0-9_]+)\/status\/(\d+)(?:\/|$)/);
+      if (m) {
+        return { user: m[1], id: m[2], href: `/${m[1]}/status/${m[2]}`, dateText: '' };
+      }
+    }
+    return { user: '', id: '', href: '', dateText: '' };
+  }
+
+  function stripScriptArtifacts(raw) {
+    return (raw || '')
+      .replace(/window\.__xClientTextFormatters\?\.run\([^;]*\);?/g, '')
+      .trim();
   }
 
   function getAuthorAndHandle(article, fallbackUser) {
@@ -82,27 +113,108 @@ _EXTRACT_THREAD_JS_TEMPLATE = r"""
           break;
         }
       }
+      return { author, handle };
+    }
+    // Semantic DOM fallback: find @handle line in header of article text
+    const lines = stripScriptArtifacts(article.innerText || '')
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const targetHandleLower = fallbackUser ? ('@' + fallbackUser).toLowerCase() : '';
+    for (let i = 0; i < Math.min(lines.length, 8); i++) {
+      const line = lines[i];
+      if (/^@[A-Za-z0-9_]+$/.test(line)) {
+        if (!targetHandleLower || line.toLowerCase() === targetHandleLower || !handle) {
+          handle = line;
+          if (i > 0 && !lines[i - 1].startsWith('@') && !/^(Pinned|已置顶|Reposted|已转帖)/i.test(lines[i - 1])) {
+            author = lines[i - 1];
+          }
+          break;
+        }
+      }
     }
     return { author, handle };
   }
 
-  function getTimestamp(article) {
+  function getTimestamp(article, link) {
     const timeEl = article.querySelector('time');
-    if (!timeEl) return '';
-    return timeEl.getAttribute('datetime') || (timeEl.innerText || '').trim();
+    if (timeEl) {
+      return timeEl.getAttribute('datetime') || (timeEl.innerText || '').trim();
+    }
+    return (link && link.dateText) ? link.dateText : '';
   }
+
+  function getTweetText(article, handle) {
+    const legacyEl = article.querySelector('[data-testid="tweetText"]');
+    if (legacyEl) {
+      return (legacyEl.innerText || '').trim();
+    }
+    // New semantic DOM: primary tweet body sits in div[lang]
+    const langEl = article.querySelector('div[lang]');
+    if (langEl) {
+      const txt = stripScriptArtifacts(langEl.innerText || '');
+      if (txt) return txt;
+    }
+    // Last-resort fallback: clean article.innerText
+    const lines = stripScriptArtifacts(article.innerText || '')
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean);
+    let start = 0;
+    const hLow = (handle || '').toLowerCase();
+    for (let i = 0; i < Math.min(lines.length, 6); i++) {
+      if (hLow && lines[i].toLowerCase() === hLow) {
+        start = i + 1;
+        break;
+      }
+    }
+    while (start < lines.length && (
+      /^(·|Show translation|Translate post|Follow|Subscribe|Pinned|已置顶)$/i.test(lines[start]) ||
+      /^(?:[A-Z][a-z]{2}\s+\d{1,2}(?:,\s+\d{4})?|\d+[hms])$/.test(lines[start])
+    )) {
+      start++;
+    }
+    let end = lines.length;
+    for (let i = start; i < lines.length; i++) {
+      if (/^\d{1,2}:\d{2}\s*[AP]M\s*·/.test(lines[i])) {
+        end = i;
+        break;
+      }
+    }
+    while (end > start && /^([\d.,]+[KMBkmb千万萬亿億]?|Views|查看|浏览|观看|Show more|显示更多|Relevant|View quotes|Reply|·)$/i.test(lines[end - 1])) {
+      end--;
+    }
+    return lines.slice(start, end).join('\n').trim();
+  }
+
+  const _BUTTON_LABEL_PATTERNS = {
+    reply: /(?:repl(?:y|ies)|回复|回覆)/i,
+    retweet: /(?:repost|retweet|转帖|转推|轉貼|轉發)/i,
+    like: /(?:like|喜欢|点赞|喜歡|讚)/i,
+    bookmark: /(?:bookmark|书签|收藏|書籤)/i,
+  };
 
   function getMetricText(article, testId) {
     const btn = article.querySelector(`[data-testid="${testId}"]`);
-    if (!btn) return '';
-    return (btn.innerText || '').trim();
+    if (btn) return (btn.innerText || '').trim();
+    const pat = _BUTTON_LABEL_PATTERNS[testId];
+    if (pat) {
+      const buttons = Array.from(article.querySelectorAll('button[aria-label]'));
+      for (const b of buttons) {
+        const aria = b.getAttribute('aria-label') || '';
+        if (pat.test(aria)) {
+          return (b.innerText || '').trim();
+        }
+      }
+    }
+    return '';
   }
 
   function getMetricAriaLabels(article) {
     const labels = [];
-    const group = article.querySelector('[role="group"][aria-label]');
-    if (group) {
-      labels.push(group.getAttribute('aria-label') || '');
+    for (const group of Array.from(article.querySelectorAll('[role="group"][aria-label]'))) {
+      const aria = group.getAttribute('aria-label') || '';
+      if (aria) labels.push(aria);
     }
     for (const testId of ['reply', 'retweet', 'like', 'bookmark']) {
       const btn = article.querySelector(`[data-testid="${testId}"]`);
@@ -110,25 +222,35 @@ _EXTRACT_THREAD_JS_TEMPLATE = r"""
         labels.push(btn.getAttribute('aria-label'));
       }
     }
+    for (const btn of Array.from(article.querySelectorAll('button[aria-label]'))) {
+      const aria = btn.getAttribute('aria-label') || '';
+      if (/(?:repl(?:y|ies)|repost|retweet|like|bookmark|view|回复|回覆|转帖|转推|喜歡|喜欢|点赞|书签|收藏|查看|浏览|观看)/i.test(aria)) {
+        labels.push(aria);
+      }
+    }
     const analyticsLink = article.querySelector('a[href$="/analytics"]');
     if (analyticsLink) {
       if (analyticsLink.getAttribute('aria-label')) {
         labels.push(analyticsLink.getAttribute('aria-label'));
       }
+      const txt = (analyticsLink.innerText || '').replace(/\s+/g, ' ').trim();
+      if (txt) labels.push(txt);
     }
-    return labels.filter(Boolean);
+    return Array.from(new Set(labels.filter(Boolean)));
   }
 
   function getViewText(article) {
     const analyticsLink = article.querySelector('a[href$="/analytics"]');
     if (analyticsLink) {
-      const t = (analyticsLink.innerText || '').trim();
+      const t = (analyticsLink.innerText || '').replace(/\s+/g, ' ').trim();
+      const m = t.match(/^(\d[\d.,]*\s*[KMBkmb千万萬亿億]?)/);
+      if (m) return m[1].trim();
       if (t) return t;
     }
     const spans = Array.from(article.querySelectorAll('span'));
     for (let i = 0; i < spans.length; i++) {
       const txt = (spans[i].innerText || '').trim();
-      if (/^(Views|查看|浏览|观看)$/i.test(txt) && i > 0) {
+      if (/^(Views|查看|浏览|观看|瀏覽|觀看)$/i.test(txt) && i > 0) {
         const prev = (spans[i - 1].innerText || '').trim();
         if (prev) return prev;
       }
@@ -139,9 +261,8 @@ _EXTRACT_THREAD_JS_TEMPLATE = r"""
   function serialize(article) {
     const link = getStatusLink(article);
     const { author, handle } = getAuthorAndHandle(article, link.user);
-    const textEl = article.querySelector('[data-testid="tweetText"]');
-    const text = textEl ? (textEl.innerText || '').trim() : '';
-    const timestamp = getTimestamp(article);
+    const text = getTweetText(article, handle);
+    const timestamp = getTimestamp(article, link);
     const url = link.id
       ? `https://x.com/${link.user && link.user !== 'i' ? link.user : 'i/web'}/status/${link.id}`
       : '';
@@ -172,7 +293,10 @@ _EXTRACT_THREAD_JS_TEMPLATE = r"""
     document.querySelector('a[href="/i/flow/login"]')
   );
   const hasAccountSwitcher = Boolean(
-    document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')
+    document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]') ||
+    document.querySelector('button[aria-label*="Account"]') ||
+    document.querySelector('nav a[href="/home"]') ||
+    document.querySelector('a[href="/compose/post"]')
   );
 
   return {
@@ -242,15 +366,21 @@ def _is_analytics_unavailable(text: str) -> bool:
     return any(marker in low for marker in _ANALYTICS_UNAVAILABLE_MARKERS)
 
 
+def _env_auto_connect() -> bool:
+    val = (os.environ.get("CHEAT_X_AUTO_CONNECT") or "").strip().lower()
+    return val in ("1", "true", "yes", "on")
+
+
 class AgentBrowserClient:
     """Minimal Python stdlib wrapper around the `agent-browser` CLI."""
 
     def __init__(
         self,
-        profile_dir: Path,
+        profile_dir: Path | None = None,
         session: str | None = None,
         timeout_s: int = 45,
         binary: str | None = None,
+        auto_connect: bool = False,
     ) -> None:
         resolved = binary or shutil.which("agent-browser")
         if not resolved:
@@ -259,10 +389,17 @@ class AgentBrowserClient:
                 "Install it with: npm i -g agent-browser && agent-browser install"
             )
         self.binary = resolved
-        self.profile_dir = Path(profile_dir).expanduser().resolve()
-        self.session = session or f"x-session-{os.getpid()}-{uuid.uuid4().hex[:6]}"
+        self.auto_connect = auto_connect
+        self.profile_dir = Path(profile_dir).expanduser().resolve() if profile_dir is not None else None
+        env_session = (os.environ.get("AGENT_BROWSER_SESSION") or "").strip()
+        default_session = (
+            env_session
+            or ("x-session-autoconnect" if auto_connect else f"x-session-{os.getpid()}-{uuid.uuid4().hex[:6]}")
+        )
+        self.session = session or default_session
         self.timeout_s = timeout_s
         self._opened = False
+        self._owns_dedicated_tab = False
 
     def __enter__(self) -> "AgentBrowserClient":
         return self
@@ -277,7 +414,10 @@ class AgentBrowserClient:
         timeout_s: int | None = None,
         check: bool = True,
     ) -> subprocess.CompletedProcess[str]:
-        cmd = [self.binary, "--session", self.session, *args]
+        cmd = [self.binary, "--session", self.session]
+        if self.auto_connect:
+            cmd.append("--auto-connect")
+        cmd.extend(args)
         try:
             proc = subprocess.run(
                 cmd,
@@ -305,6 +445,15 @@ class AgentBrowserClient:
         return proc
 
     def open(self, url: str, headed: bool = False) -> None:
+        if self.auto_connect:
+            if not self._owns_dedicated_tab:
+                self._run(["tab", "new", "about:blank"], timeout_s=max(self.timeout_s, 30))
+                self._owns_dedicated_tab = True
+            self._opened = True
+            self._run(["open", url], timeout_s=max(self.timeout_s, 60))
+            return
+        if self.profile_dir is None:
+            raise FetchError("profile_dir is required when auto_connect is disabled.")
         self.profile_dir.mkdir(parents=True, exist_ok=True)
         args = ["--profile", str(self.profile_dir)]
         if headed:
@@ -359,11 +508,16 @@ class AgentBrowserClient:
         if not self._opened:
             return
         try:
-            self._run(["close"], timeout_s=15, check=False)
+            if self.auto_connect:
+                if self._owns_dedicated_tab:
+                    self._run(["tab", "close"], timeout_s=15, check=False)
+            else:
+                self._run(["close"], timeout_s=15, check=False)
         except (FetchError, AgentBrowserMissingError):
             pass
         finally:
             self._opened = False
+            self._owns_dedicated_tab = False
 
 
 def login(timeout_s: int = 300, headed: bool = True) -> bool:
@@ -390,7 +544,7 @@ def login(timeout_s: int = 300, headed: bool = True) -> bool:
                 try:
                     has_switcher = bool(
                         client.eval_js(
-                            'Boolean(document.querySelector(\'[data-testid="SideNav_AccountSwitcher_Button"]\'))'
+                            'Boolean(document.querySelector(\'[data-testid="SideNav_AccountSwitcher_Button"], button[aria-label*="Account"], nav a[href="/home"], a[href="/compose/post"]\'))'
                         )
                     )
                 except FetchError:
@@ -469,17 +623,21 @@ def fetch_post(
     headed: bool = False,
     max_replies: int = 50,
     max_scrolls: int = 8,
+    auto_connect: bool | None = None,
 ) -> dict[str, Any]:
     """Fetch a single X post (public metrics, optional author analytics, top replies)."""
     tweet_id, canonical_url = normalize_post_url(url_or_id)
-    profile = auth_dir()
-    if not profile.is_dir():
-        raise NotLoggedInError(
-            f"Not logged in to X: profile directory not found at {profile}. "
-            "Run `python review.py login` first."
-        )
+    use_auto_connect = _env_auto_connect() if auto_connect is None else auto_connect
+    profile: Path | None = None
+    if not use_auto_connect:
+        profile = auth_dir()
+        if not profile.is_dir():
+            raise NotLoggedInError(
+                f"Not logged in to X: profile directory not found at {profile}. "
+                "Run `python review.py login` first (or pass `--auto-connect` / set CHEAT_X_AUTO_CONNECT=1)."
+            )
 
-    with AgentBrowserClient(profile_dir=profile) as client:
+    with AgentBrowserClient(profile_dir=profile, auto_connect=use_auto_connect) as client:
         client.open(canonical_url, headed=headed)
         client.wait_ms(2500)
 
@@ -518,7 +676,7 @@ def fetch_post(
                     "No X `auth_token` cookie detected and post failed to render. "
                     "Re-run `python review.py login`."
                 )
-            raise FetchError(f"Timed out waiting for post {tweet_id} DOM ([data-testid=\"tweet\"]).")
+            raise FetchError(f"Timed out waiting for post {tweet_id} DOM (article / [data-testid=\"tweet\"]).")
 
         resolved_url = str(main_item.get("url") or canonical_url)
         public_metrics = parse_public_metrics(

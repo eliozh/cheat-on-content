@@ -64,6 +64,11 @@ python3 "$ADAPTER/review.py" post https://x.com/user/status/1890123456789012345 
   --script ./scripts/my-post.md \
   --max-replies 50
 # （也支持 `video` 子命令别名与位置参数 `script_path`）
+
+# 直接复用已开启远程调试（chrome://inspect/#remote-debugging）的日常 Chrome 会话（跳过 .auth-x/）
+python3 "$ADAPTER/review.py" post https://x.com/user/status/1890123456789012345 --auto-connect
+# 或通过 run.sh：
+CHEAT_X_AUTO_CONNECT=1 bash "$ADAPTER/run.sh" https://x.com/user/status/1890123456789012345 ./videos/my-post
 ```
 
 ## 退出码契约
