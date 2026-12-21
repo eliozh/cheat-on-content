@@ -32,13 +32,29 @@ Codex 没有 Claude Code 的 slash-command harness。安装到 Codex 后，按�
 
 执行时遵循本文件的三条原则和路由表；不要依赖 `/cheat-*` 命令是否存在。Claude Code 专用 hook（`.claude/settings.json`）仍只在 Claude Code 里自动触发；Codex 中需要用户主动说 `状态` 查看 buffer、待复盘和候选池。
 
+## Antigravity compatibility
+
+Antigravity 会加载 `~/.gemini/config/skills/`（或 `~/.gemini/config/skills.json` 配置的路径）中的根 router `cheat-on-content` 与全部 15 个子 skill。按自然语言触发同一套路由即可：
+
+- `初始化 cheat-on-content` → 读取并执行 `skills/cheat-init/SKILL.md`
+- `打分这篇 scripts/foo.md` → 读取并执行 `skills/cheat-score/SKILL.md`
+- `启动预测 scripts/foo.md` → 读取并执行 `skills/cheat-predict/SKILL.md`
+- `拍了 ...` / `已发布 ...` / `复盘 ...` / `升级 rubric` / `状态` → 分别读取对应 `skills/cheat-*/SKILL.md`
+
+harness 差异映射：
+- **Hooks**：Antigravity 使用项目级 `.agents/hooks.json`（合并自 [hooks/antigravity/hooks.json](hooks/antigravity/hooks.json)），脚本放在 `.cheat-hooks/agy-*.sh`：
+  - `agy-prediction-immutability.sh`（`PreToolUse`，拦 `edit_file|write_file|...`；阻止时 exit `0` 并输出 `{"decision": "deny", "reason": "..."}`）
+  - `agy-session-start.sh`（`SessionStart`，返回 `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`）
+  - `agy-log-event.sh`（`PostToolUse` / `PreInvocation` / `Stop` 被动日志）
+- **盲打分隔离（Channel B）**：子 skill 里提到的 Claude Code `Task tool` 在 Antigravity 中映射为 `invoke_subagent`（例如使用只读 `research` subagent 或独立上下文 subagent，**仅**传入 `script_path` 和 `rubric_notes_path`）。
+
 ---
 
 ## 三条不可妥协原则
 
 任何一条被违反，整个校准循环退化为"凭直觉的自我安慰"。如果用户要求打破其中任何一条，**拒绝执行并说明原因**。
 
-1. **盲预测（Blind prediction）**：预测必须在看到任何实际数据**之前**写完。一旦写完，`## 预测` 段是 immutable——只能往 `## 复盘` 段追加。完整规范：[shared-references/blind-prediction-protocol.md](shared-references/blind-prediction-protocol.md)。**hooks/prediction-immutability.sh 在 harness 层强制执行**。
+1. **盲预测（Blind prediction）**：预测必须在看到任何实际数据**之前**写完。一旦写完，`## 预测` 段是 immutable——只能往 `## 复盘` 段追加。完整规范：[shared-references/blind-prediction-protocol.md](shared-references/blind-prediction-protocol.md)。**`hooks/prediction-immutability.sh`（Claude Code）/ `hooks/agy-prediction-immutability.sh`（Antigravity）在 harness 层强制执行**。
 
 2. **升级 = 全量重打（Bump = full re-score）**：rubric 升级时，校准池所有有实绩数据的样本必须用新公式重打分；新排序与实际表现排序若在 ≥4/5 样本上不一致，升级被拒；升级必须经跨模型独立审核。完整规范：[shared-references/bump-validation-protocol.md](shared-references/bump-validation-protocol.md)。
 
@@ -106,7 +122,10 @@ skill 期望用户的项目布局如下。`/cheat-init` 会创建缺失项；**�
 │   ├── usage.jsonl                    # 钩子被动记录的使用日志
 │   └── trends-history.jsonl           # cheat-trends 的去重缓存
 ├── .claude/
-│   └── settings.json                  # 含 prediction-immutability hook
+│   └── settings.json                  # Claude Code hook 配置（含 prediction-immutability hook）
+├── .agents/
+│   └── hooks.json                     # Antigravity hook 配置（合并自 hooks/antigravity/hooks.json）
+├── .cheat-hooks/                      # 安装到用户项目的 hook 脚本（含 agy-*.sh）
 ├── benchmark.md                       # 对标账号信息（cheat-learn-from 维护）
 ├── audience.md                        # 受众画像（cheat-persona 派生；blind 硬禁读）
 ├── scripts/                           # 拍前的所有草稿（cheat-seed 写或用户写）
@@ -148,7 +167,7 @@ cheat-on-content/
 │   ├── cheat-trends/SKILL.md          # ✅ 热点抓取（日常补充候选池，多 adapter）
 │   ├── cheat-status/SKILL.md          # ✅ 状态看板（含 buffer 警戒）
 │   ├── cheat-migrate/SKILL.md         # ✅ schema 升级（老用户 git pull 后用）
-│   └── cheat-score-blind/SKILL.md     # ✅ Channel B 隔离打分 sub-agent（仅 Task tool 调用）
+│   └── cheat-score-blind/SKILL.md     # ✅ Channel B 隔离打分 sub-agent（Task tool / invoke_subagent 调用）
 ├── migrations/                        # schema 演进单一来源
 │   ├── registry.md                    # ✅ LATEST_SCHEMA + 版本链表
 │   └── <from>-to-<to>.md              # ✅ 每步迁移的 WHAT/WHY/HOW/Manual fallback
@@ -180,12 +199,17 @@ cheat-on-content/
 │   ├── status.template.md             # ✅
 │   └── content.db.schema.sql          # ✅
 ├── hooks/                             # harness 强制层
-│   ├── prediction-immutability.json   # ✅ 阻塞型钩子（拦预测段编辑）
-│   ├── prediction-immutability.sh     # ✅ 拦截脚本
-│   ├── session-start.json             # ✅ SessionStart 自动报告 hook
+│   ├── prediction-immutability.json   # ✅ Claude Code 阻塞型钩子（拦预测段编辑）
+│   ├── prediction-immutability.sh     # ✅ Claude Code 拦截脚本
+│   ├── session-start.json             # ✅ Claude Code SessionStart 自动报告 hook
 │   ├── session-start.sh               # ✅ 状态报告渲染脚本
-│   ├── meta-logging.json              # ✅ 被动记录配置
-│   └── log-event.sh                   # ✅ meta-logging 脚本
+│   ├── meta-logging.json              # ✅ Claude Code 被动记录配置
+│   ├── log-event.sh                   # ✅ Claude Code meta-logging 脚本
+│   ├── antigravity/
+│   │   └── hooks.json                 # ✅ Antigravity hooks 配置模板（PreToolUse/SessionStart/PostToolUse/PreInvocation/Stop）
+│   ├── agy-prediction-immutability.sh # ✅ Antigravity 拦截脚本（deny JSON, exit 0）
+│   ├── agy-session-start.sh           # ✅ Antigravity SessionStart 注入脚本
+│   └── agy-log-event.sh               # ✅ Antigravity 被动记录脚本
 ├── tools/                             # 独立 CLI 脚本
 │   ├── score-curve.py                 # ⬜ 预测精度收敛曲线
 │   ├── md-to-sqlite.py                # ⬜ markdown → content.db 升级（批次 3）

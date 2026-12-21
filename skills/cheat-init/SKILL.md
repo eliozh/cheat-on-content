@@ -399,12 +399,18 @@ c) 不找 → state 标 `benchmark_status: none`，用通用 v0 起步
    - 复制 templates/ 对应文件
 
 6. **如果 Q5=是 → 安装 hooks**
-   - 读 `.claude/settings.json`（如不存在则创建空 `{}`）
-   - merge 进 `hooks/prediction-immutability.json` 的 `hooks.PreToolUse`
-   - merge 进 `hooks/session-start.json` 的 `hooks.SessionStart`
-   - merge 进 `hooks/meta-logging.json` 的 hooks（如同时启用）
-   - 复制 `prediction-immutability.sh` + `session-start.sh` + `log-event.sh` 到 `.cheat-hooks/`，chmod +x
-   - settings.json 里的 command 路径用 `${CLAUDE_PROJECT_DIR}/.cheat-hooks/`
+   - **Claude Code**：
+     - 读 `.claude/settings.json`（如不存在则创建空 `{}`）
+     - merge 进 `hooks/prediction-immutability.json` 的 `hooks.PreToolUse`
+     - merge 进 `hooks/session-start.json` 的 `hooks.SessionStart`
+     - merge 进 `hooks/meta-logging.json` 的 hooks（如同时启用）
+     - 复制 `prediction-immutability.sh` + `session-start.sh` + `log-event.sh` 到 `.cheat-hooks/`，chmod +x
+     - settings.json 里的 command 路径用 `${CLAUDE_PROJECT_DIR}/.cheat-hooks/`
+   - **Antigravity**：
+     - 读 `.agents/hooks.json`（如不存在则创建空 `{}`），按顶层命名键 merge 进 `hooks/antigravity/hooks.json`（`cheat-prediction-immutability`、`cheat-session-start`、`cheat-meta-logging`），保留已有其他 hook 键
+     - 复制 `agy-prediction-immutability.sh` + `agy-session-start.sh` + `agy-log-event.sh` 到 `.cheat-hooks/`（如 `agy-session-start.sh` 复用 `session-start.sh`，一并确保 `session-start.sh` 存在），`chmod +x`
+     - `.agents/hooks.json` 里的 command 用相对路径 `bash ../.cheat-hooks/agy-*.sh`（Antigravity 执行 hook 时 CWD 为 `.agents/` 目录）
+     - 也可用 `bash <skill_repo>/install.sh --reinstall-hooks <project-dir>` 批量重装 `.cheat-hooks/` 下的 Claude Code + Antigravity 脚本
 
 7. **(Pool 选项 c—Notion)** 仅记录到 state file 的 `pool_status: notion`，后续 cheat-trends 调用时再处理
 
@@ -434,6 +440,7 @@ import 完成后：
 
 ### Phase 4: 测试 hook 是否生效（仅当 Q5=是）
 
+**Claude Code**：
 跑一次假的 Edit 拦截测试：
 1. 创建临时文件 `predictions/_test_hook.md`，含 `## 预测\n[test]\n## 复盘\n`
 2. 尝试 Edit 这个文件的 `## 预测` 段
@@ -442,6 +449,24 @@ import 完成后：
 5. SessionStart hook 验证：直接调一次 `bash .cheat-hooks/session-start.sh` → 应输出报告（即使是空的也行）
 
 如果钩子未生效 → **不要假装成功**，明确告诉用户："钩子安装失败，可能是 .claude/settings.json 配置没生效。建议手动检查或重启 Claude Code。"
+
+**Antigravity**：
+1. 创建临时文件 `predictions/_test_hook.md`，含 `## 预测\n[test]\n## 复盘\n`
+2. 用样例 `PreToolUse` JSON（`toolCall.name` 测 `edit_file` 与 `write_file`）喂给 `bash .cheat-hooks/agy-prediction-immutability.sh`：
+   ```bash
+   echo '{"toolCall":{"name":"edit_file","args":{"Path":"predictions/_test_hook.md","Target":"[test]","Replacement":"[changed]"}},"cwd":"'"$PWD"'"}' \
+     | bash .cheat-hooks/agy-prediction-immutability.sh
+   ```
+   应 exit `0` 并输出 `{"decision": "deny", "reason": "..."}`（切勿以非零退出码拦截，Antigravity 会 fail-open）；allow 路径应 exit `0` 并输出 `{}`
+3. 删除测试文件 `predictions/_test_hook.md`
+4. SessionStart hook 验证：
+   ```bash
+   echo '{"cwd":"'"$PWD"'","workspacePaths":["'"$PWD"'"]}' \
+     | bash .cheat-hooks/agy-session-start.sh
+   ```
+   应 exit `0` 并输出合法 JSON：`{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`（或无内容时 `{}`）
+
+如果钩子未生效 → **不要假装成功**，明确告诉用户："钩子安装失败，可能是 .agents/hooks.json 或 .cheat-hooks/agy-*.sh 配置没生效。建议检查 JSON 格式、脚本权限，或重启 Antigravity。"
 
 ### Phase 4.5: 如 Phase 2.5 选 a → dispatch 到 /cheat-learn-from
 

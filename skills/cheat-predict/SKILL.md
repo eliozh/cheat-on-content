@@ -134,7 +134,7 @@ Confidence 派生表见 [shared-references/state-management.md](../../shared-ref
 
 ### Phase 2: 委派 cheat-score-blind sub-agent 拿盲打分
 
-**BLIND_SCORING=on**（默认）—— 主 Claude 不再 inline 打分。通过 Task tool spawn `cheat-score-blind`，让一个 context-isolated 的 sub-agent 只看 script + rubric_notes.md 给出 N 维分。
+**BLIND_SCORING=on**（默认）—— 主 Claude 不再 inline 打分。通过 Task tool（Antigravity 中为 `invoke_subagent`）spawn `cheat-score-blind`，让一个 context-isolated 的 sub-agent 只看 script + rubric_notes.md 给出 N 维分。
 
 详见 [cheat-score-blind/SKILL.md](../cheat-score-blind/SKILL.md) 的"主 Claude 调用契约"段。**Task prompt 必须精简**：
 
@@ -155,7 +155,7 @@ Task: 按 rubric_notes 当前公式给上面 script 打分。返回严格 JSON�
 **主 Claude 自己也内心估一份**（不发 sub-agent）——纯为 Phase 2.5 disagreement 检测，**不落盘**、**不替代 sub-agent 输出**。这个估值代表"如果我没用 sub-agent，我会打多少"，是 contamination 的客观指标。
 
 **沙盒 escape**：`BLIND_SCORING=off` 或 `--skip-blind` —— 主 Claude 自己打 7 维。state 立刻标 `last_prediction_self_scored: true` + `last_self_scored_at: <ISO>`，cheat-status 持续提示警告。仅用于：
-- Task tool 不可用（开发环境 / 离线）
+- Task tool / `invoke_subagent` 不可用（开发环境 / 离线）
 - 用户主动 audit 主 Claude 的 inline 判分能力（极少数）
 
 按当前公式算 composite——**用 sub-agent 回传的 dim 分**，不用主 Claude 自估。
@@ -449,4 +449,4 @@ bucket 押注：30-100w（中枢 50w）
 - 前置：`/cheat-init` 必须完成 + `rubric_notes.md` 存在
 - 上游可选：`/cheat-score` 反复尝试不同稿子版本
 - 下游：`/cheat-publish`（发布登记）→ `/cheat-retro`（复盘）→ 累计 ≥ MIN_SAMPLES 后 `/cheat-bump`
-- hook 依赖：`hooks/prediction-immutability.sh` 必须已安装在用户 `.claude/settings.json`，否则 immutability 仅靠 SKILL.md 自律——`cheat-status` 会持续提示
+- hook 依赖：`hooks/prediction-immutability.sh` 必须已安装在用户 `.claude/settings.json`（Antigravity 中为 `hooks/agy-prediction-immutability.sh` 安装在 `.agents/hooks.json`），否则 immutability 仅靠 SKILL.md 自律——`cheat-status` 会持续提示

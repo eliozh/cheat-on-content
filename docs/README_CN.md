@@ -120,13 +120,33 @@ bash install.sh
 
 > ⚠️ **从 v0.x 升级？** `git pull` 后在你的内容项目里跑 `/cheat-migrate`。**1.3 → 1.4 是 blind channel 完整性 BREAKING 修复**——拆分 `rubric_notes.md` 防止 blind sub-agent 通过白名单读到实绩。不跑迁移的话 blind 打分会持续标 `non_blind_warning`。详见 [CHANGELOG](../CHANGELOG.md) 和 [migrations/1.3-to-1.4.md](../migrations/1.3-to-1.4.md)。
 
-14 个子 skill 软链接到你 agent 的 skill 目录。装一次，所有内容项目都能用。
+15 个子 skill（Antigravity 下含根 router）软链接到你 agent 的 skill 目录。装一次，所有内容项目都能用。
 
-**支持的 agent**：Claude Code（默认）· Codex（`bash install.sh --codex`）· 两个都装（`bash install.sh --all`）
+**支持的 agent**：Claude Code（默认）· Codex（`bash install.sh --codex`）· Antigravity（`bash install.sh --antigravity` 或 `--agy`）· 全部都装（`bash install.sh --all`）
 
-> 冻结版本：`bash install.sh --copy` / `bash install.sh --codex --copy`
+> 冻结版本：`bash install.sh --copy` / `bash install.sh --codex --copy` / `bash install.sh --antigravity --copy`
 >
-> 卸载：`bash uninstall.sh` / `bash uninstall.sh --codex`（不动你的内容数据）
+> 卸载：`bash uninstall.sh` / `bash uninstall.sh --codex` / `bash uninstall.sh --antigravity`（不动你的内容数据）
+
+<details>
+<summary>Antigravity 说明（免软链 <code>skills.json</code> + hooks）</summary>
+
+`bash install.sh --antigravity` 默认把 `cheat-on-content` 和全部 15 个子 skill 软链接到 `~/.gemini/config/skills/`。
+
+如果不想建软链接，也可以直接在 `~/.gemini/config/skills.json` 里登记仓库路径：
+
+```json
+{
+  "entries": [
+    { "path": "/absolute/path/to/cheat-on-content/skills" },
+    { "path": "/absolute/path/to", "include_only": ["cheat-on-content"] }
+  ]
+}
+```
+
+初始化时会将 `hooks/antigravity/hooks.json` 合并到项目级 `<project>/.agents/hooks.json`，并将 `agy-*.sh` 复制到 `<project>/.cheat-hooks/`（后续可用 `bash install.sh --reinstall-hooks <project-dir>` 重装脚本）。盲打分隔离在 Antigravity 下使用 `invoke_subagent` 对应 Claude Code 的 `Task` tool。
+
+</details>
 
 ---
 

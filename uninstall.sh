@@ -2,18 +2,21 @@
 #
 # cheat-on-content / uninstall.sh
 #
-# Removes the 15 cheat-on-content skills from Claude Code and/or Codex skill dirs.
+# Removes the cheat-on-content skills from Claude Code, Codex, and/or
+# Antigravity skill directories.
 #
 # Does NOT touch any content project's data (.cheat-state.json, predictions/,
 # rubric_notes.md, candidates.md, etc.) — those live in your content directories
 # and uninstalling the skill leaves your work intact.
 #
 # Usage:
-#   bash uninstall.sh          # remove Claude Code install (default)
-#   bash uninstall.sh --codex  # remove Codex install
-#   bash uninstall.sh --all    # remove both
+#   bash uninstall.sh                # remove Claude Code install (default)
+#   bash uninstall.sh --codex        # remove Codex install
+#   bash uninstall.sh --antigravity  # remove Antigravity install
+#   bash uninstall.sh --agy          # alias for --antigravity
+#   bash uninstall.sh --all          # remove all three
 #
-# To re-install: bash install.sh
+# To re-install: bash install.sh [--claude|--codex|--antigravity|--agy|--all]
 
 set -euo pipefail
 
@@ -37,6 +40,7 @@ SUB_SKILLS=(
 
 CLAUDE_SKILLS=("${SUB_SKILLS[@]}")
 CODEX_SKILLS=(cheat-on-content "${SUB_SKILLS[@]}")
+ANTIGRAVITY_SKILLS=(cheat-on-content "${SUB_SKILLS[@]}")
 
 TARGET_AGENT="claude"
 for arg in "$@"; do
@@ -47,16 +51,19 @@ for arg in "$@"; do
     --codex)
       TARGET_AGENT="codex"
       ;;
+    --antigravity|--agy)
+      TARGET_AGENT="antigravity"
+      ;;
     --all)
       TARGET_AGENT="all"
       ;;
     --help|-h)
-      sed -n '1,25p' "$0"
+      sed -n '1,19p' "$0"
       exit 0
       ;;
     *)
       echo "❌ Unknown argument: $arg"
-      echo "   Usage: bash uninstall.sh [--claude|--codex|--all]"
+      echo "   Usage: bash uninstall.sh [--claude|--codex|--antigravity|--agy|--all]"
       exit 1
       ;;
   esac
@@ -98,6 +105,10 @@ if [[ "$TARGET_AGENT" == "codex" || "$TARGET_AGENT" == "all" ]]; then
   remove_skills "Codex" "$HOME/.codex/skills" "${CODEX_SKILLS[@]}"
 fi
 
+if [[ "$TARGET_AGENT" == "antigravity" || "$TARGET_AGENT" == "all" ]]; then
+  remove_skills "Antigravity" "$HOME/.gemini/config/skills" "${ANTIGRAVITY_SKILLS[@]}"
+fi
+
 echo ""
 if [[ $REMOVED -gt 0 ]]; then
   echo "✅ Uninstalled $REMOVED skill(s)."
@@ -109,5 +120,5 @@ echo "Note: your content projects' data (predictions/, rubric_notes.md, .cheat-s
 echo "      .cheat-hooks/, candidates.md, etc.) are NOT touched. They live in each content"
 echo "      project directory. To clean a specific content project, delete those files manually."
 echo ""
-echo "To re-install: bash install.sh [--codex|--all] (from cheat-on-content source root)"
+echo "To re-install: bash install.sh [--claude|--codex|--antigravity|--agy|--all] (from cheat-on-content source root)"
 echo ""

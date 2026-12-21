@@ -128,14 +128,14 @@ Glob `predictions/*.md` 中所有有完整复盘段的文件 → 校准池。
 
 #### 强制约束
 
-- **不接受 self-scored fallback**——`/cheat-predict` 有 `--skip-blind` flag，但 `/cheat-bump` **没有**。如果 Task tool 不可用 → **abort bump**，向用户报告"先解决 Task tool 再 bump"
+- **不接受 self-scored fallback**——`/cheat-predict` 有 `--skip-blind` flag，但 `/cheat-bump` **没有**。如果 Task tool / `invoke_subagent` 不可用 → **abort bump**，向用户报告"先解决 Task tool / `invoke_subagent` 再 bump"
 - **不接受"我只重算 composite 不重打 dim"** —— 即使新公式只调权重不加维度，每条 prediction 的所有 dim 都要由 sub-agent 重新审 script。理由：旧 dim 分本身可能是污染的；权重变了不能保证旧 dim 还成立
 
 #### 对每篇 prediction：
 
 1. 解析 prediction 文件拿到对应 `scripts/<id>.md` 路径（从 `Script Path` header 字段）
 2. 校验 script 文件存在 + hash 跟 header `Script Hash` 一致；不一致 → 警告（script 改过了）但仍 spawn sub-agent
-3. **通过 Task tool spawn cheat-score-blind sub-agent**：
+3. **通过 Task tool（Antigravity 中为 `invoke_subagent`）spawn cheat-score-blind sub-agent**：
    ```
    Spawn cheat-score-blind sub-agent.
 
@@ -171,7 +171,7 @@ Glob `predictions/*.md` 中所有有完整复盘段的文件 → 校准池。
 |---|---|
 | 某条 prediction 的 script 文件不见了 | sub-agent skip 该条，主流程汇总报告"N 条因 script 缺失被排除"。如剩余有效池 < MIN_SAMPLES → abort bump |
 | sub-agent 返回 `refusal != null` | 重发 Task 最多 3 次；仍败 → 该条标 `rescore_failed: true` 排除出校准池 |
-| Task tool 整个不可用 | abort bump，提示用户"Task tool 是 bump 的硬依赖。如真的离线环境，跑 `/cheat-bump --bucket-only` 走轻量分支" |
+| Task tool / `invoke_subagent` 整个不可用 | abort bump，提示用户"Task tool / `invoke_subagent` 是 bump 的硬依赖。如真的离线环境，跑 `/cheat-bump --bucket-only` 走轻量分支" |
 | sub-agent 输出含 contamination_signal | 标 `suspicious: true` 但不排除——bump report 末尾列这些可疑条目让用户审 |
 
 ### Phase 3: 计算排序一致性
@@ -468,7 +468,7 @@ baseline: 4.2w 中位数（基于 5 篇校准样本）
 ## Integration
 
 - 上游：`/cheat-retro` 检测到 ≥3 同向偏差 → 提议跑 `/cheat-bump`
-- 依赖：`mcp__llm-chat__chat`（如配置）+ Task tool（spawn cheat-score-blind）
+- 依赖：`mcp__llm-chat__chat`（如配置）+ Task tool / `invoke_subagent`（spawn cheat-score-blind）
 - 修改：
   - `rubric_notes.md`（结构性更新，**绝不**写真实视频名 / 实绩）
   - `rubric-memo.md`（**新**——append Memo 全文，含证据 + 派生证据）

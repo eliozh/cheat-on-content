@@ -101,7 +101,10 @@ c) 大改了，基本是另一条 → 走 _redo 流程：
 4. 提供了的话：算 diff
    ```bash
    # 解析 cheat-on-content 源码根（cheat-shoot 是 symlink 装的）
-   SKILL_REAL="$(readlink -f ~/.claude/skills/cheat-shoot 2>/dev/null || readlink ~/.claude/skills/cheat-shoot 2>/dev/null)"
+   for _cand in ~/.claude/skills/cheat-shoot ~/.gemini/config/skills/cheat-shoot ~/.codex/skills/cheat-shoot; do
+     SKILL_REAL="$(readlink -f "$_cand" 2>/dev/null || readlink "$_cand" 2>/dev/null)"
+     [[ -n "$SKILL_REAL" ]] && break
+   done
    if [[ -n "$SKILL_REAL" ]]; then
      REPO_ROOT="$(cd "$SKILL_REAL/../.." && pwd)"
      DIFF_TOOL="$REPO_ROOT/tools/diff_pct.py"

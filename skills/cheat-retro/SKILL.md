@@ -101,7 +101,7 @@ allowed-tools: Bash(*), Read, Edit, Write, Glob, Grep, Skill
 | `bilibili` | `adapters/perf-data/bilibili-stat/` | `bash <adapters-dir>/bilibili-stat/run.sh <bvid> <video_folder>` |
 | 其他 | 无 adapter | 优雅降级到 Path A |
 
-> `<adapters-dir>` = 克隆源码处的 `cheat-on-content/adapters/perf-data/`（install.sh **不**复制 adapter 到 ~/.claude/skills，只复制 15 个 skill）。定位：`find ~ -path '*/cheat-on-content/adapters/perf-data' -type d | head -1`。
+> `<adapters-dir>` = 克隆源码处的 `cheat-on-content/adapters/perf-data/`（install.sh **不**复制 adapter 到 `~/.claude/skills` / `~/.gemini/config/skills` / `~/.codex/skills`，只复制 15 个 skill）。定位：`find ~ -path '*/cheat-on-content/adapters/perf-data' -type d | head -1`。
 
 **douyin-session 的特殊处理**：
 - 视频 URL（如 `https://v.douyin.com/abc123`）→ 短链解析 → 提取 aweme_id

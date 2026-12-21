@@ -1,0 +1,53 @@
+{
+  "cheat-prediction-immutability": {
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ../.cheat-hooks/agy-prediction-immutability.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "cheat-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bash ../.cheat-hooks/agy-session-start.sh",
+        "timeout": 5
+      }
+    ]
+  },
+  "cheat-meta-logging": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ../.cheat-hooks/agy-log-event.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "bash ../.cheat-hooks/agy-log-event.sh",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "bash ../.cheat-hooks/agy-log-event.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}

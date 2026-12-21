@@ -8,7 +8,7 @@ argument-hint: <script-path> <rubric-notes-path>
 
 # /cheat-score-blind — Channel B (blind scorer sub-agent)
 
-> ⚠️ **这是子 agent，不是用户 skill**。只能由 `cheat-score` / `cheat-predict` / `cheat-bump` 通过 Task tool spawn。用户直接 trigger 没有意义——主对话已经被污染，调用 blind sub-agent 在主 context 里跑不构成隔离。
+> ⚠️ **这是子 agent，不是用户 skill**。只能由 `cheat-score` / `cheat-predict` / `cheat-bump` 通过 Task tool（Antigravity 中为 `invoke_subagent`，如只读 `research` subagent）spawn。用户直接 trigger 没有意义——主对话已经被污染，调用 blind sub-agent 在主 context 里跑不构成隔离。
 
 ---
 
@@ -22,7 +22,7 @@ cheat-on-content 的 7/9 维打分原本 inline 在主对话——但主 Claude 
 
 inline 打分 = **被污染的"盲"预测**。问题在 `cheat-bump` Phase 2 校准池重打时最严重：Claude 知道每条实绩才回追 TN/CC 分，rank 一致性可能 overfit 不是真信号。
 
-**channel B 的角色**：用 Task tool 把打分动作丢进一个**全新 context**——这个 sub-agent 没看过主对话、没读过 state、没碰过 predictions/。它只看 script 全文 + rubric_notes.md，按 rubric 打分。
+**channel B 的角色**：用 Task tool（Antigravity 中用 `invoke_subagent`）把打分动作丢进一个**全新 context**——这个 sub-agent 没看过主对话、没读过 state、没碰过 predictions/。它只看 script 全文 + rubric_notes.md，按 rubric 打分。
 
 输出回传主对话后，主 Claude 自己对比、做最终决策。隔离的是**打分这个动作的输入**，不是决策权。
 
@@ -163,7 +163,7 @@ A 决策时把 B 当对照看 disagreement，**不当真理**。C 只在 bump �
 
 ## 主 Claude 调用契约（如何使用 channel B）
 
-调 Task 时，主 Claude 的 prompt **必须**含且**仅含**：
+调 Task（Antigravity 中为 `invoke_subagent`，建议只读 `research` 或独立隔离 subagent）时，主 Claude 的 prompt **必须**含且**仅含**：
 
 ```
 Spawn cheat-score-blind sub-agent.

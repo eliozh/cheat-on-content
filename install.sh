@@ -2,20 +2,24 @@
 #
 # cheat-on-content / install.sh
 #
-# Symlinks the 15 sub-skills into Claude Code and/or Codex skill directories so
-# agents can find them globally. Re-runnable safely (overwrite after confirmation).
+# Symlinks the skills into Claude Code, Codex, and/or Antigravity skill
+# directories so agents can find them globally. Re-runnable safely (overwrite
+# after confirmation).
 #
-# After install, in any content project directory: open Claude Code → say "初始化"
-# → /cheat-init runs the onboarding.
+# After install, in any content project directory: open Claude Code, Codex, or
+# Antigravity → say "初始化" → /cheat-init runs the onboarding.
 #
-# To uninstall: bash uninstall.sh
+# To uninstall: bash uninstall.sh [--claude|--codex|--antigravity|--agy|--all]
 #
 # Usage:
 #   bash install.sh                    # Claude Code install, symlink mode (default)
 #   bash install.sh --copy             # Claude Code install, copy mode
 #   bash install.sh --codex            # Codex install into ~/.codex/skills/
-#   bash install.sh --all              # install for Claude Code and Codex
+#   bash install.sh --antigravity      # Antigravity install into ~/.gemini/config/skills/
+#   bash install.sh --agy              # alias for --antigravity
+#   bash install.sh --all              # install for Claude Code, Codex, and Antigravity
 #   bash install.sh --codex --copy     # Codex install, copy mode
+#   bash install.sh --agy --copy       # Antigravity install, copy mode (not recommended)
 #   bash install.sh --reinstall-hooks <project-dir>
 #                                      # rewrite hook scripts in an existing user project's .cheat-hooks/
 #                                      # (use after git pull when CHANGELOG mentions hook script changes;
@@ -43,6 +47,7 @@ SUB_SKILLS=(
 
 CLAUDE_SKILLS=("${SUB_SKILLS[@]}")
 CODEX_SKILLS=(cheat-on-content "${SUB_SKILLS[@]}")
+ANTIGRAVITY_SKILLS=(cheat-on-content "${SUB_SKILLS[@]}")
 
 # Resolve the directory containing THIS script (the source root) — needed early for both modes
 SCRIPT_DIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
@@ -86,16 +91,26 @@ if [[ "${1:-}" == "--reinstall-hooks" ]]; then
     fi
   done
 
+  for hook_script in agy-prediction-immutability.sh agy-session-start.sh agy-log-event.sh; do
+    if [[ -f "$SCRIPT_DIR/hooks/$hook_script" ]]; then
+      cp "$SCRIPT_DIR/hooks/$hook_script" "$HOOK_DST/$hook_script"
+      chmod +x "$HOOK_DST/$hook_script"
+      echo "  ✓ updated: .cheat-hooks/$hook_script"
+    elif [[ -f "$PROJECT_DIR/.agents/hooks.json" ]]; then
+      echo "  ⚠️  missing in source: hooks/$hook_script (skipped)"
+    fi
+  done
+
   echo ""
   echo "✅ Hook scripts reinstalled."
   echo ""
   echo "Note: This did NOT touch:"
   echo "  - .cheat-state.json (your data)"
-  echo "  - .claude/settings.json (hook registration — should still point at .cheat-hooks/)"
+  echo "  - .claude/settings.json or .agents/hooks.json (hook registration — should still point at .cheat-hooks/)"
   echo "  - rubric_notes.md / predictions/ / videos/ (your work)"
   echo ""
   echo "If schema also changed (CHANGELOG marks BREAKING), additionally run /cheat-migrate"
-  echo "in Claude Code from your project directory."
+  echo "in Claude Code or Antigravity from your project directory."
   echo ""
   exit 0
 fi
@@ -111,16 +126,19 @@ for arg in "$@"; do
     --codex)
       TARGET_AGENT="codex"
       ;;
+    --antigravity|--agy)
+      TARGET_AGENT="antigravity"
+      ;;
     --all)
       TARGET_AGENT="all"
       ;;
     --help|-h)
-      sed -n '1,35p' "$0"
+      sed -n '1,26p' "$0"
       exit 0
       ;;
     *)
       echo "❌ Unknown argument: $arg"
-      echo "   Usage: bash install.sh [--copy] [--claude|--codex|--all]"
+      echo "   Usage: bash install.sh [--copy] [--claude|--codex|--antigravity|--agy|--all]"
       exit 1
       ;;
   esac
@@ -219,6 +237,9 @@ fi
 if [[ "$TARGET_AGENT" == "codex" || "$TARGET_AGENT" == "all" ]]; then
   detect_conflicts "$HOME/.codex/skills" "${CODEX_SKILLS[@]}" || WARNED=1
 fi
+if [[ "$TARGET_AGENT" == "antigravity" || "$TARGET_AGENT" == "all" ]]; then
+  detect_conflicts "$HOME/.gemini/config/skills" "${ANTIGRAVITY_SKILLS[@]}" || WARNED=1
+fi
 
 if [[ $WARNED -eq 1 ]]; then
   echo ""
@@ -238,6 +259,10 @@ if [[ "$TARGET_AGENT" == "codex" || "$TARGET_AGENT" == "all" ]]; then
   install_skills "Codex" "$HOME/.codex/skills" "${CODEX_SKILLS[@]}"
 fi
 
+if [[ "$TARGET_AGENT" == "antigravity" || "$TARGET_AGENT" == "all" ]]; then
+  install_skills "Antigravity" "$HOME/.gemini/config/skills" "${ANTIGRAVITY_SKILLS[@]}"
+fi
+
 echo ""
 echo "✅ Install complete!"
 echo ""
@@ -245,24 +270,29 @@ echo "Next steps:"
 echo "  1. cd into your content project (or create one):"
 echo "       mkdir ~/my-channel && cd ~/my-channel"
 echo ""
-echo "  2. Open Claude Code or Codex in that directory"
+echo "  2. Open Claude Code, Codex, or Antigravity in that directory"
 echo ""
 echo "  3. In the chat, say:"
 echo "       初始化"
 echo "       (or: 初始化 cheat-on-content)"
 echo ""
 if [[ "$TARGET_AGENT" == "claude" || "$TARGET_AGENT" == "all" ]]; then
-  echo "Verify Claude install: ls -la ~/.claude/skills/ | grep cheat"
+  echo "Verify Claude install:      ls -la ~/.claude/skills/ | grep cheat"
 fi
 if [[ "$TARGET_AGENT" == "codex" || "$TARGET_AGENT" == "all" ]]; then
-  echo "Verify Codex install:  ls -la ~/.codex/skills/ | grep cheat"
+  echo "Verify Codex install:       ls -la ~/.codex/skills/ | grep cheat"
   echo "Note: restart Codex if the new skills do not appear in the current session."
+fi
+if [[ "$TARGET_AGENT" == "antigravity" || "$TARGET_AGENT" == "all" ]]; then
+  echo "Verify Antigravity install: ls -la ~/.gemini/config/skills/ | grep cheat"
 fi
 echo ""
 if [[ "$MODE" == "symlink" ]]; then
   echo "ℹ️  Mode: symlink — edits to source SKILL.md files take effect immediately."
   if [[ "$TARGET_AGENT" == "codex" ]]; then
     echo "   To switch to frozen copy: bash install.sh --codex --copy"
+  elif [[ "$TARGET_AGENT" == "antigravity" ]]; then
+    echo "   To switch to frozen copy: bash install.sh --antigravity --copy"
   elif [[ "$TARGET_AGENT" == "all" ]]; then
     echo "   To switch to frozen copy: bash install.sh --all --copy"
   else
@@ -270,5 +300,10 @@ if [[ "$MODE" == "symlink" ]]; then
   fi
 else
   echo "ℹ️  Mode: copy — frozen at install time. Re-run install.sh to update."
+  if [[ "$TARGET_AGENT" == "antigravity" || "$TARGET_AGENT" == "all" ]]; then
+    echo "⚠️  Antigravity note: sub-skills reference shared files via relative paths"
+    echo "   (e.g., ../../shared-references/ and ../../tools/), which break when copied."
+    echo "   Symlink mode or registering this repo in ~/.gemini/config/skills.json is recommended."
+  fi
 fi
 echo ""

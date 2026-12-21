@@ -120,13 +120,33 @@ bash install.sh
 
 > ⚠️ **Upgrading from v0.x?** Run `/cheat-migrate` in your content project after `git pull`. The 1.3 → 1.4 migration is **BREAKING for blind-channel integrity** — it splits `rubric_notes.md` so the blind sub-agent can't leak actuals. Without migrate, blind scoring will keep flagging `non_blind_warning`. See [CHANGELOG](CHANGELOG.md) and [migrations/1.3-to-1.4.md](migrations/1.3-to-1.4.md).
 
-14 sub-skills are symlinked into your agent's skill directory. One install, every content project gets it.
+15 sub-skills (plus the root router for Antigravity) are symlinked into your agent's skill directory. One install, every content project gets it.
 
-**Supported agents**: Claude Code (default) · Codex (`bash install.sh --codex`) · Both (`bash install.sh --all`)
+**Supported agents**: Claude Code (default) · Codex (`bash install.sh --codex`) · Antigravity (`bash install.sh --antigravity` or `--agy`) · All (`bash install.sh --all`)
 
-> Frozen version: `bash install.sh --copy` / `bash install.sh --codex --copy`
+> Frozen version: `bash install.sh --copy` / `bash install.sh --codex --copy` / `bash install.sh --antigravity --copy`
 >
-> Uninstall: `bash uninstall.sh` / `bash uninstall.sh --codex` (your content data is not touched)
+> Uninstall: `bash uninstall.sh` / `bash uninstall.sh --codex` / `bash uninstall.sh --antigravity` (your content data is not touched)
+
+<details>
+<summary>Antigravity notes (zero-symlink <code>skills.json</code> + hooks)</summary>
+
+By default, `bash install.sh --antigravity` symlinks `cheat-on-content` and all 15 sub-skills into `~/.gemini/config/skills/`.
+
+If you prefer zero symlinks, register the repo directly in `~/.gemini/config/skills.json`:
+
+```json
+{
+  "entries": [
+    { "path": "/absolute/path/to/cheat-on-content/skills" },
+    { "path": "/absolute/path/to", "include_only": ["cheat-on-content"] }
+  ]
+}
+```
+
+Project hooks are installed during onboarding by merging `hooks/antigravity/hooks.json` into `<project>/.agents/hooks.json` and copying `agy-*.sh` into `<project>/.cheat-hooks/` (reinstall scripts anytime with `bash install.sh --reinstall-hooks <project-dir>`). Blind scoring uses `invoke_subagent` in place of Claude Code's `Task` tool.
+
+</details>
 
 ---
 
